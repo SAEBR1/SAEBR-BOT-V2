@@ -4,14 +4,16 @@ const express = require('express');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.get('/', (req, res) => res.send('Bot is Online 👑'));
-app.listen(PORT, () => console.log('Server running'));
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
 const OWNER = '249126693558@s.whatsapp.net';
 const OWNER_NUMBER = '249126693558';
 
 let botStopped = false;
 let gameState = {};
+let sock = null;
+let lastPairCode = '';
 
 const jokes = [
   "ليه الكمبيوتر زعلان؟ عشان الماوس هجرو 😂",
@@ -30,9 +32,93 @@ const wisdoms = [
   "العلم نور والجهل ظلام 📚"
 ];
 
+// ===== صفحة التنصيب SAEBR =====
+app.get('/', (req, res) => {
+  res.send(`
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SAEBR BOT - تنصيب</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:Arial}
+body{background:#0a0f0d;color:#fff;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{background:#111a15;border:1px solid #1f3d2b;border-radius:20px;padding:30px;width:100%;max-width:420px;text-align:center;box-shadow:0 0 40px rgba(0,255,136,.15)}
+.logo{font-size:55px}
+h1{font-size:32px;color:#00ff88;margin:10px 0}
+p{color:#aaa;font-size:14px;margin-bottom:20px}
+input{width:100%;padding:15px;border-radius:12px;border:1px solid #2a4a35;background:#0a0f0d;color:#fff;font-size:16px;text-align:center;outline:none;margin-bottom:12px}
+button{width:100%;padding:15px;border:none;border-radius:12px;background:#00ff88;color:#000;font-weight:bold;font-size:16px;cursor:pointer}
+button:disabled{opacity:.5}
+.code-box{margin-top:20px;background:#0a0f0d;border:1px dashed #00ff88;border-radius:12px;padding:20px;display:none}
+.code{font-size:32px;letter-spacing:8px;color:#00ff88;font-weight:bold}
+.status{margin-top:15px;font-size:13px;color:#00ff88}
+small{color:#666;display:block;margin-top:15px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="card">
+<div class="logo">👑</div>
+<h1>SAEBR BOT</h1>
+<p>اكتب رقم واتسابك بدون + ولا مسافات<br>مثال: 249912345678</p>
+<input id="num" placeholder="249xxxxxxxxx" type="tel">
+<button id="btn" onclick="pair()">توليد كود الربط</button>
+<div class="code-box" id="box">
+<div>كود الربط حقك:</div>
+<div class="code" id="code">--------</div>
+<div style="font-size:13px;color:#aaa;margin-top:10px">افتح واتساب > الأجهزة المرتبطة > ربط جهاز > ربط باستخدام رقم الهاتف</div>
+</div>
+<div class="status" id="status">● البوت شغال</div>
+<small>SAEBR BOT V2 - صنع بكل حب ❤️</small>
+</div>
+<script>
+async function pair(){
+  const num = document.getElementById('num').value.trim();
+  const btn = document.getElementById('btn');
+  if(!num || num.length < 10){ alert('اكتب رقم صحيح'); return; }
+  btn.disabled = true; btn.innerText = 'جاري التوليد...';
+  try{
+    const r = await fetch('/pair', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({number: num})});
+    const d = await r.json();
+    if(d.code){
+      document.getElementById('box').style.display='block';
+      document.getElementById('code').innerText = d.code;
+      document.getElementById('status').innerText = '✅ تم توليد الكود - انسخو بسرعة';
+    } else { alert(d.error || 'حصل خطأ حاول تاني'); }
+  }catch(e){ alert('حصل خطأ في الاتصال'); }
+  btn.disabled = false; btn.innerText = 'توليد كود الربط';
+}
+</script>
+</body>
+</html>
+  `);
+});
+
+app.post('/pair', async (req, res) => {
+  try {
+    let { number } = req.body;
+    if (!number) return res.json({ error: 'اكتب الرقم' });
+    number = number.replace(/[^0-9]/g, '');
+    if (!sock) return res.json({ error: 'البوت لسه ما اشتغل، استنى 10 ثواني وحاول تاني' });
+    const code = await sock.requestPairingCode(number);
+    lastPairCode = code;
+    res.json({ code });
+  } catch (e) {
+    console.log(e);
+    res.json({ error: 'ما قدرنا نولد كود، اتأكد الرقم صح وحاول تاني بعد دقيقة' });
+  }
+});
+
+app.get('/status', (req, res) => {
+  res.json({ code: lastPairCode });
+});
+
+app.listen(PORT, () => console.log('Server running on ' + PORT));
+
 async function startBot() {
     const { state, saveCreds } = await useMultiFileAuthState('auth');
-    const sock = makeWASocket({
+    sock = makeWASocket({
         auth: state,
         logger: pino({ level: 'silent' }),
         printQRInTerminal: true,
