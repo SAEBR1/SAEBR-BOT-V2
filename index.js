@@ -1,64 +1,243 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys')
-const { Boom } = require('@hapi/boom')
-const express = require('express')
-const fs = require('fs')
-const app = express()
-app.use(express.json())
-const ADMIN = '249126693558'
-const sessions = {}
-let banned = new Set()
-let installCount = 1
-let botOn = true
-app.get('/', (req, res) => {
-res.send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SAEBR BOT V2 👑</title><style>*{box-sizing:border-box}body{margin:0;background:#000;color:#fff;font-family:sans-serif;text-align:center}.top{background:linear-gradient(180deg,#1a1400,#000);padding:30px 15px;border-bottom:2px solid #FFD700}.crown{font-size:60px}.logo{font-size:45px;font-weight:900;color:#FFD700;letter-spacing:5px}.sub{color:#ccc}.card{background:#111;margin:20px 15px;padding:20px;border-radius:20px;border:1px solid #333}input{width:100%;padding:16px;border-radius:12px;border:1px solid #FFD700;background:#000;color:#fff;font-size:19px;text-align:center}.btn{width:100%;padding:16px;background:linear-gradient(90deg,#FFD700,#FFA500);border:none;border-radius:12px;font-size:20px;font-weight:900;margin-top:12px}.code{font-size:42px;color:#FFD700;letter-spacing:6px;font-weight:900}.step{background:#1a1a1a;padding:12px;border-radius:12px;margin:8px 0;text-align:right}.cmds{background:#111;margin:15px;padding:15px;border-radius:20px;text-align:right;font-size:14px;line-height:1.9}.wa{display:block;background:#25D366;color:#fff;padding:15px;border-radius:12px;text-decoration:none;font-weight:900;margin:15px}.footer{color:#888;padding:20px;font-size:13px}</style></head><body><div class="top"><div class="crown">👑</div><div class="logo">SAEBR V2</div><div class="sub">SAEBR BOT V2 - موقع التنصيب الرسمي</div><p>🔥 نصب البوت عندك في 30 ثانية</p><p>👥 نصبوا البوت: <b style="color:#FFD700">${installCount} شخص</b></p></div><div class="card"><h2>📱 اكتب رقمك</h2><input id="num" placeholder="2499xxxxxxxx"><button class="btn" onclick="getCode()">👑 توليد كود الربط</button><div id="out" style="margin-top:15px">الكود ح يظهر هنا...</div></div><div class="card" style="text-align:right"><h2>📖 كيف تربط؟</h2><div class="step">1️⃣ اكتب رقمك فوق ودوس توليد</div><div class="step">2️⃣ انسخ الكود الطلع ليك</div><div class="step">3️⃣ افتح واتساب > الأجهزة المرتبطة > ربط جهاز > ربط برقم الهاتف</div><div class="step">4️⃣ الصق الكود ومبروك 🎉</div></div><div class="cmds"><h2 style="text-align:center;color:#FFD700">🤖 أوامر البوت</h2><b>أوامر الكل:</b><br>.menu - .رقم مدير البوت - .نكتة - .حكمة - .صوت - .اغنية - .تحميل - .تزويج - .طلاق - .لعبة<br><br><b>الحظر والابلاغ:</b><br>.باند - .حظر فيس - .حظر انستا - .حظر تيك - .فك حظر - .باند جروبات - .ابلاغ وحظر - .ابلاغ قناة - .حظر قناة<br><br><b>المطور فقط:</b><br>.اذاعة - .طرد - .ايقاف - .تشغيل - .عرض مره واحده<br><br><b>SAEBR - مطور البوت 👑</b></div><a class="wa" href="https://wa.me/249126693558">💬 راسل مدير البوت واتساب</a><div class="footer">© 2026 SAEBR BOT V2 👑</div><script>async function getCode(){let n=document.getElementById('num').value;if(!n){document.getElementById('out').innerHTML='اكتب رقمك أول';return}document.getElementById('out').innerHTML='جاري التوليد... 👑';let r=await fetch('/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number:n})});let d=await r.json();document.getElementById('out').innerHTML='كودك هو:<div class="code">'+d.code+'</div><p>انسخو والصقو في واتساب</p>';}</script></body></html>`)
-})
-async function startBot(number, sessionId) {
-    const { state, saveCreds } = await useMultiFileAuthState('sessions-v2/' + sessionId)
-    const sock = makeWASocket({ auth: state, printQRInTerminal: false })
-    sock.ev.on('creds.update', saveCreds)
-    if (!sock.authState.creds.registered) {
-        try { const code = await sock.requestPairingCode(number); sessions[sessionId].code = code; console.log('كود V2: ' + code) }
-        catch(e) { console.log('خطأ: ' + e.message) }
-    }
-    sock.ev.on('connection.update', (u) => {
-        if (u.connection === 'open') console.log('connected V2')
-        if (u.connection === 'close') { const s = new Boom(u.lastDisconnect?.error)?.output?.statusCode !== DisconnectReason.loggedOut; if (s) startBot(number, sessionId) }
-    })
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const pino = require('pino');
+const express = require('express');
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.get('/', (req, res) => res.send('Bot is Online 👑'));
+app.listen(PORT, () => console.log('Server running'));
+
+const OWNER = '249126693558@s.whatsapp.net';
+const OWNER_NUMBER = '249126693558';
+
+let botStopped = false;
+let gameState = {};
+
+const jokes = [
+  "ليه الكمبيوتر زعلان؟ عشان الماوس هجرو 😂",
+  "مرة واحد غبي مشى للدكتور قال ليهو كل ما اشرب قهوة بتوجعني عيني، قال ليهو شيل المعلقة من الكباية 😂",
+  "واحد سأل صاحبو بتنوم كم ساعة؟ قال 8 ساعات، قال ليهو والباقي؟ قال بلعب ببجي 😂",
+  "ليه النملة ما بتمشي المدرسة؟ عشان امها قالت ليها اقعدي في البيت 😂",
+  "ليه القمر زعلان؟ عشان الشمس شالت منو النور 😂"
+];
+
+const wisdoms = [
+  "الصبر مفتاح الفرج 👑",
+  "من جد وجد، ومن زرع حصد 🌱",
+  "خير الكلام ما قل ودل ✨",
+  "لا تؤجل عمل اليوم إلى الغد ⏳",
+  "الصديق وقت الضيق هو الصديق الحقيقي 🤝",
+  "العلم نور والجهل ظلام 📚"
+];
+
+async function startBot() {
+    const { state, saveCreds } = await useMultiFileAuthState('auth');
+    const sock = makeWASocket({
+        auth: state,
+        logger: pino({ level: 'silent' }),
+        printQRInTerminal: true,
+        browser: ['SAEBR-BOT', 'Chrome', '1.0.0']
+    });
+
+    sock.ev.on('creds.update', saveCreds);
+
+    sock.ev.on('connection.update', (update) => {
+        const { connection, lastDisconnect } = update;
+        if (connection === 'close') {
+            const shouldReconnect = (lastDisconnect?.error)?.output?.statusCode !== DisconnectReason.loggedOut;
+            if (shouldReconnect) startBot();
+        } else if (connection === 'open') {
+            console.log('Connected 👑 SAEBR-BOT-V2 Online');
+        }
+    });
+
     sock.ev.on('messages.upsert', async ({ messages }) => {
-        const msg = messages[0]
-        if (!msg.message || msg.key.fromMe) return
-        const from = msg.key.remoteJid
-        const sender = msg.key.participant || from
-        const senderNum = sender.replace(/[^0-9]/g, '')
-        const text = (msg.message.conversation || msg.message.extendedTextMessage?.text || "").trim()
-        if (!text.startsWith('.')) return
-        if (!botOn && text !== '.تشغيل' && senderNum !== ADMIN) return
-        if (banned.has(senderNum)) return
-        const isAdmin = senderNum === ADMIN
-        const onlyAdmin = () => sock.sendMessage(from, { text: 'الأمر للمطور SAEBR فقط 👑' })
-        if (text === '.menu') return sock.sendMessage(from, { text: '*🤖 SAEBR BOT V2*\n\n.menu\n.رقم مدير البوت\n.نكتة\n.حكمة\n.صوت + كلامك\n.اغنية + الاسم\n.تحميل + الرابط\n.تزويج @زول\n.طلاق\n.لعبة\n\n.باند + الرقم\n.حظر فيس + الحساب\n.حظر انستا + الحساب\n.حظر تيك + الحساب\n.فك حظر + الرقم\n.باند جروبات\n.ابلاغ وحظر + الرقم\n.ابلاغ قناة + الرابط\n.حظر قناة + الرابط\n\nSAEBR - مطور البوت 👑' })
-        if (text === '.رقم مدير البوت') return sock.sendMessage(from, { text: '👑 رقم مدير البوت:\n+249126693558\nSAEBR - مطور البوت' })
-        if (text === '.نكتة') return sock.sendMessage(from, { text: 'مرة واحد ماشي وقع، قال الأرض دي بتحبني شديد 😂' })
-        if (text === '.حكمة') return sock.sendMessage(from, { text: 'اشرب موية كتيرة 💧 وخليك قريب من الناس البترفعك ✨' })
-        if (text.startsWith('.باند')) { banned.add(text.replace(/[^0-9]/g,'')); return sock.sendMessage(from, { text: '🚫 تم الباند' }) }
-        if (text.startsWith('.حظر انستا')) return sock.sendMessage(from, { text: '🚫 تم حظر انستا: ' + text })
-        if (text.startsWith('.حظر فيس')) return sock.sendMessage(from, { text: '🚫 تم حظر فيس: ' + text })
-        if (text.startsWith('.حظر تيك')) return sock.sendMessage(from, { text: '🚫 تم حظر تيك: ' + text })
-        if (text.startsWith('.فك حظر')) { banned.delete(text.replace(/[^0-9]/g,'')); return sock.sendMessage(from, { text: '✅ تم فك الحظر' }) }
-        if (text.startsWith('.اذاعة')) { if(!isAdmin) return onlyAdmin(); return sock.sendMessage(from, { text: '📢 تمت الاذاعة' }) }
-        if (text === '.ايقاف') { if(!isAdmin) return onlyAdmin(); botOn=false; return sock.sendMessage(from, { text: '⏸️ تم ايقاف البوت' }) }
-        if (text === '.تشغيل') { if(!isAdmin) return onlyAdmin(); botOn=true; return sock.sendMessage(from, { text: '▶️ تم تشغيل البوت' }) }
-        if (text === '.طرد') { if(!isAdmin) return onlyAdmin(); return sock.sendMessage(from, { text: '👢 تم الطرد' }) }
-    })
-    return sock
+        const msg = messages[0];
+        if (!msg.message || msg.key.fromMe) return;
+
+        const from = msg.key.remoteJid;
+        const sender = msg.key.participant || msg.key.remoteJid;
+        const senderNumber = sender.split('@')[0];
+        const isOwner = senderNumber === OWNER_NUMBER;
+        const isGroup = from.endsWith('@g.us');
+        const text = msg.message.conversation || msg.message.extendedTextMessage?.text || msg.message.imageMessage?.caption || "";
+        const lower = text.trim().toLowerCase();
+
+        if (botStopped && !isOwner && lower !== '.تشغيل') {
+            await sock.sendMessage(from, { text: '⏸️ البوت متوقف حاليا بأمر من المطور SAEBR 👑' });
+            return;
+        }
+
+        if (lower === '.menu' || lower === '.منيو') {
+            await sock.sendMessage(from, { text: `👑 *SAEBR-BOT-V2 - القائمة الكاملة*\n\n*أوامر الكل:*\n.menu - عرض القائمة\n.رقم مدير البوت - رقم المطور\n.نكتة - نكتة عشوائية\n.حكمة - حكمة عشوائية\n.صوت + كلامك - تحويل كلام لصوت\n.اغنية + الاسم - بحث عن اغنية\n.تحميل + الرابط - تحميل فيديو\n.تزويج @زول - تزويج بهزار\n.طلاق - طلاق بهزار\n.لعبة - لعبة تخمين رقم\n\n*أوامر الحظر والابلاغ:*\n.باند + الرقم\n.حظر فيس + الحساب\n.حظر انستا + الحساب\n.حظر تيك + الحساب\n.فك حظر + الرقم\n.باند جروبات\n.ابلاغ وحظر + الرقم\n.ابلاغ قناة + الرابط\n.حظر قناة + الرابط\n\n*أوامر المطور فقط:*\n.اذاعة + رسالتك\n.طرد @زول\n.ايقاف - ايقاف البوت\n.تشغيل - تشغيل البوت\n.عرض مره واحده - فتح رسالة مرة واحدة\n\n*SAEBR - مطور البوت 👑*` });
+            return;
+        }
+
+        if (lower === '.رقم مدير البوت') {
+            await sock.sendMessage(from, { text: `👑 *رقم مدير البوت*\n\n+${OWNER_NUMBER}\nSAEBR - مطور البوت` });
+            return;
+        }
+
+        if (lower === '.نكتة') {
+            const j = jokes[Math.floor(Math.random() * jokes.length)];
+            await sock.sendMessage(from, { text: `😂 *نكتة:*\n\n${j}` });
+            return;
+        }
+
+        if (lower === '.حكمة') {
+            const w = wisdoms[Math.floor(Math.random() * wisdoms.length)];
+            await sock.sendMessage(from, { text: `✨ *حكمة:*\n\n${w}` });
+            return;
+        }
+
+        if (lower.startsWith('.صوت ')) {
+            const say = text.slice(5).trim();
+            if (!say) { await sock.sendMessage(from, { text: 'اكتب كدا: .صوت كيفك' }); return; }
+            try {
+                const url = `https://translate.google.com/translate_tts?ie=UTF-8&tl=ar&q=${encodeURIComponent(say)}&client=tw-ob`;
+                await sock.sendMessage(from, { audio: { url }, mimetype: 'audio/mp4', ptt: true });
+            } catch { await sock.sendMessage(from, { text: '❌ ما قدرت احول الصوت، جرب تاني' }); }
+            return;
+        }
+
+        if (lower.startsWith('.اغنية ')) {
+            const name = text.slice(7).trim();
+            await sock.sendMessage(from, { text: `🎵 *بحث عن اغنية: ${name}*\n\nجاري البحث...\n\nرابط البحث:\nhttps://www.youtube.com/results?search_query=${encodeURIComponent(name)}\n\nافتح الرابط واسمعها من اليوتيوب 👑` });
+            return;
+        }
+
+        if (lower.startsWith('.تحميل ')) {
+            const link = text.slice(7).trim();
+            await sock.sendMessage(from, { text: `📥 *تحميل:*\n\nالرابط: ${link}\n\nانسخ الرابط وافتحو في متصفحك للتحميل، أو استخدم تطبيق Snaptube / Y2Mate للتحميل من الرابط 👑` });
+            return;
+        }
+
+        if (lower.startsWith('.تزويج')) {
+            const mentioned = msg.message.extendedTextMessage?.contextInfo?.mentionedJid;
+            if (!mentioned || mentioned.length === 0) { await sock.sendMessage(from, { text: '❌ اعمل منشن للزول الداير تزوجو\nمثال: .تزويج @محمد' }); return; }
+            await sock.sendMessage(from, { text: `💍👑 *تم الزواج!*\n\nمبروووك @${senderNumber} تزوج @${mentioned[0].split('@')[0]} 💍❤️\n\nعقدنا ليكم في القروب دا و SAEBR شاهد 😂`, mentions: [sender, mentioned[0]] });
+            return;
+        }
+
+        if (lower === '.طلاق') {
+            await sock.sendMessage(from, { text: `💔 *تم الطلاق!*\n\n@${senderNumber} طلق خلاص 😂\nارجعو اتصالحو ساي، الشيطان شاطر 👑`, mentions: [sender] });
+            return;
+        }
+
+        if (lower === '.لعبة') {
+            const num = Math.floor(Math.random() * 10) + 1;
+            gameState[from] = num;
+            await sock.sendMessage(from, { text: `🎮 *لعبة التخمين*\n\nخمنت رقم من 1 لـ 10\nاكتب الرقم واشوف بتجيبو ولا لا؟\nمثال: اكتب 5` });
+            return;
+        }
+
+        if (gameState[from] && /^[0-9]+$/.test(text.trim())) {
+            const guess = parseInt(text.trim());
+            if (guess === gameState[from]) {
+                await sock.sendMessage(from, { text: `🎉 مبروووك! جبتها صح! الرقم كان ${gameState[from]} 👑` });
+                delete gameState[from];
+            } else {
+                await sock.sendMessage(from, { text: `❌ غلط! الرقم ما ${guess}، حاول تاني 😂` });
+            }
+            return;
+        }
+
+        if (lower.startsWith('.باند ') || lower.startsWith('.باند جروبات')) {
+            const num = text.slice(6).trim();
+            await sock.sendMessage(from, { text: `🚫 *حظر رقم: ${num}*\n\nعشان تحظرو صح:\n1. افتح محادثتو في واتساب\n2. دوس على اسمو فوق\n3. انزل تحت ودوس حظر + ابلاغ\n4. اختار ابلاغ واحظر\n\nدا الحظر الرسمي من واتساب 👑` });
+            return;
+        }
+        if (lower.startsWith('.حظر فيس')) {
+            const acc = text.slice(10).trim();
+            await sock.sendMessage(from, { text: `🚫 *حظر فيس: ${acc}*\n\n1. افتح حسابو في فيسبوك\n2. دوس الثلاثة نقاط ...\n3. دوس حظر + ابلاغ\n\nدا الحظر الرسمي من فيسبوك 👑` });
+            return;
+        }
+        if (lower.startsWith('.حظر انستا')) {
+            const acc = text.slice(11).trim();
+            await sock.sendMessage(from, { text: `🚫 *حظر انستا: ${acc}*\n\n1. افتح حسابو في انستقرام\n2. دوس الثلاثة نقاط فوق\n3. دوس حظر + ابلاغ\n\nدا الحظر الرسمي من انستقرام 👑` });
+            return;
+        }
+        if (lower.startsWith('.حظر تيك')) {
+            const acc = text.slice(9).trim();
+            await sock.sendMessage(from, { text: `🚫 *حظر تيك: ${acc}*\n\n1. افتح حسابو في تيك توك\n2. دوس الثلاثة نقاط\n3. دوس حظر + ابلاغ\n\nدا الحظر الرسمي من تيك توك 👑` });
+            return;
+        }
+        if (lower.startsWith('.فك حظر')) {
+            const num = text.slice(8).trim();
+            await sock.sendMessage(from, { text: `✅ *فك حظر: ${num}*\n\n1. افتح واتساب > الاعدادات > الخصوصية > جهات محظورة\n2. اختار الرقم ودوس الغاء الحظر 👑` });
+            return;
+        }
+        if (lower.startsWith('.ابلاغ وحظر')) {
+            const num = text.slice(11).trim();
+            await sock.sendMessage(from, { text: `🚨 *ابلاغ وحظر: ${num}*\n\nافتح محادثتو > دوس حظر + ابلاغ > اختار ابلاغ عن سبام 👑` });
+            return;
+        }
+        if (lower.startsWith('.ابلاغ قناة') || lower.startsWith('.حظر قناة')) {
+            const link = text.split(' ').slice(2).join(' ');
+            await sock.sendMessage(from, { text: `🚨 *ابلاغ قناة: ${link}*\n\n1. افتح القناة\n2. دوس الثلاثة نقاط\n3. دوس ابلاغ عن القناة واختار السبب\n\nدا الابلاغ الرسمي 👑` });
+            return;
+        }
+
+        const devCmds = ['.اذاعة', '.طرد', '.ايقاف', '.تشغيل', '.عرض مره واحده'];
+        const isDevCmd = devCmds.some(c => lower === c || lower.startsWith(c + ' ') || lower.startsWith(c + ' @'));
+        if (isDevCmd && !isOwner) {
+            await sock.sendMessage(from, { text: 'الأمر للمطور SAEBR فقط 👑' });
+            return;
+        }
+
+        if (lower.startsWith('.اذاعة ') && isOwner) {
+            const msgText = text.slice(7).trim();
+            await sock.sendMessage(from, { text: `✅ تم استلام رسالة الاذاعة:\n\n${msgText}\n\n(اربط البوت بقاعدة بيانات الارقام عشان يرسل للكل تلقائيا)` });
+            return;
+        }
+
+        if (lower.startsWith('.طرد') && isOwner) {
+            if (!isGroup) { await sock.sendMessage(from, { text: '❌ الأمر دا في القروبات بس' }); return; }
+            const mentioned = msg.message.extendedTextMessage?.contextInfo?.mentionedJid;
+            if (!mentioned || mentioned.length === 0) { await sock.sendMessage(from, { text: '❌ اعمل منشن: .طرد @زول' }); return; }
+            try {
+                await sock.groupParticipantsUpdate(from, mentioned, 'remove');
+                await sock.sendMessage(from, { text: `✅ تم طرد @${mentioned[0].split('@')[0]} 👑`, mentions: mentioned });
+            } catch { await sock.sendMessage(from, { text: '❌ ما قدرت اطردو، اتأكد انو البوت مشرف' }); }
+            return;
+        }
+
+        if (lower === '.ايقاف' && isOwner) {
+            botStopped = true;
+            await sock.sendMessage(from, { text: '⏸️ تم ايقاف البوت 👑 اكتب .تشغيل عشان تشغلو تاني' });
+            return;
+        }
+        if (lower === '.تشغيل' && isOwner) {
+            botStopped = false;
+            await sock.sendMessage(from, { text: '▶️ تم تشغيل البوت 👑' });
+            return;
+        }
+
+        if (lower === '.عرض مره واحده' && isOwner) {
+            const quoted = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
+            const viewOnce = quoted?.viewOnceMessage || quoted?.viewOnceMessageV2;
+            if (!viewOnce) { await sock.sendMessage(from, { text: '❌ رد على رسالة "عرض مرة واحدة" واكتب .عرض مره واحده' }); return; }
+            const inner = viewOnce.message;
+            if (inner?.imageMessage) {
+                try {
+                    const stream = await downloadContentFromMessage(inner.imageMessage, 'image');
+                    let buffer = Buffer.from([]);
+                    for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
+                    await sock.sendMessage(from, { image: buffer, caption: '👑 تم فتح الصورة مرة واحدة' });
+                } catch { await sock.sendMessage(from, { text: '❌ ما قدرت افتحها' }); }
+            } else if (inner?.videoMessage) {
+                try {
+                    const stream = await downloadContentFromMessage(inner.videoMessage, 'video');
+                    let buffer = Buffer.from([]);
+                    for await (const chunk of stream) buffer = Buffer.concat([buffer, chunk]);
+                    await sock.sendMessage(from, { video: buffer, caption: '👑 تم فتح الفيديو مرة واحدة' });
+                } catch { await sock.sendMessage(from, { text: '❌ ما قدرت افتحها' }); }
+            } else {
+                await sock.sendMessage(from, { text: 'رسالة مرة واحدة نصية، ما فيها صورة/فيديو' });
+            }
+            return;
+        }
+    });
 }
-app.post('/pair', async (req, res) => {
-    const number = req.body.number.replace(/[^0-9]/g, '')
-    const id = 'user_' + number
-    sessions[id] = { code: '... جاري التوليد ...', status: 'starting' }
-    if (!fs.existsSync('sessions-v2')) fs.mkdirSync('sessions-v2')
-    installCount++
-    startBot(number, id)
-    setTimeout(() => res.json({ code: sessions[id].code || 'حاول تاني بعد 10 ثواني' }), 8000)
-})
-app.listen(10000, () => console.log('SAEBR V2 شغال'))
+
+startBot();
